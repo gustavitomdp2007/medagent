@@ -1,0 +1,26 @@
+{
+  "name": "medagent",
+  "version": "1.0.0",
+  "description": "Agente de atención al cliente para consultorio médico - agenda, consulta y cancela turnos, y consulta historial básico. Basado en NetAgent (loop ReAct + R.T.C.F.R.)",
+  "main": "dist/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "seed": "ts-node src/seed.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "dotenv": "^16.4.5",
+    "openai": "^4.68.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.7.4",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.2",
+    "vitest": "^4.1.11"
+  }
+}

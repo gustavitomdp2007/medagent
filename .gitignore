@@ -1,0 +1,24 @@
+# Dependencias
+node_modules/
+
+# Build
+dist/
+
+# Entorno y secretos
+.env
+.env.local
+*.env
+!*.env.example
+
+# Base de datos y logs
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Sistema/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
