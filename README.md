@@ -10,18 +10,25 @@ de NetAgent (loop de tool-calling estilo ReAct) usando OpenCode.
 ```
 src/
   types.ts     -> tipos compartidos (Paciente, Turno, ToolHandler, etc.)
-  db.ts        -> conexión SQLite + creación de tablas (ruta configurable por env)
+  db.ts        -> conexión SQLite + creación de tablas, persistencia de sesiones
+                   (ruta configurable por env)
   seed.ts      -> datos de prueba (2 pacientes, turnos e historial)
   registry.ts  -> las 7 tools del agente (con validación de inputs y
-                  confirmación en 2 pasos)
+                   confirmación en 2 pasos)
   config.ts    -> prompt del sistema (framework R.T.C.F.R.)
   client.ts    -> cliente OpenAI-compatible apuntando a OpenCode
   agent.ts     -> loop ReAct (llama al modelo, ejecuta tools, repite).
-                  Historial por sesión (Map<sessionId, mensajes>)
+                   Historial por sesión persistido en SQLite (tabla `sesiones`)
   logger.ts    -> logs a consola y a archivo (medagent.log)
+  server.ts    -> servidor Express con webhook HTTP (POST /webhook, GET /health,
+                   POST /reset). Escucha solo al correr `npm run serve`.
   index.ts     -> CLI para probar el agente por consola
+  simulate.ts  -> cliente de prueba local del canal (simula un mensaje de
+                   WhatsApp entrante a /webhook)
 test/
-  registry.test.ts -> tests de las 7 tools (vitest, base en memoria)
+  registry.test.ts  -> tests de las 7 tools (vitest, base en memoria)
+  sessions.test.ts  -> tests de persistencia de sesiones en SQLite
+  server.test.ts    -> tests del webhook HTTP (supertest, mock del agente)
 ```
 
 ## Cómo correrlo
@@ -49,10 +56,17 @@ test/
 
 4. Correr el agente:
    ```
-   npm run dev
+   npm run dev          # CLI interactivo por consola
+   npm run serve        # servidor webhook HTTP en localhost:3000
    ```
 
-5. Correr los tests:
+5. Probar el canal (servidor webhook levantado):
+   ```
+   npm run simulate "Hola, quiero sacar un turno"
+   npm run simulate -- --from 5492235550102 "¿Cuándo es mi próximo turno?"
+   ```
+
+6. Correr los tests:
    ```
    npm test
    ```
@@ -75,7 +89,7 @@ test/
 ## Siguientes pasos para llevarlo a producción real
 
 Ya hechos (Fase A, para demo segura):
-- Historial por sesión (`Map<sessionId, mensajes>`) — listo para múltiples pacientes.
+- Historial por sesión (persistido en SQLite, tabla `sesiones`) — listo para múltiples pacientes y sobrevive reinicios del proceso.
 - Confirmación en 2 pasos forzada en `crear_turno`/`cancelar_turno`
   (`confirmado=true`), no solo sugerida por el prompt.
 - Validación de fecha (`YYYY-MM-DD`), hora (bloques de 30 min 09:00–17:30) y
@@ -84,19 +98,25 @@ Ya hechos (Fase A, para demo segura):
 - Base configurable por env (`MEDAGENT_DB_PATH`) y tests con base en memoria.
 - `.gitignore` + `.env.example` — la API key vive fuera del repo.
 
+Ya hechos (Fase B, canal HTTP):
+- Servidor webhook Express con `POST /webhook`, `GET /health` y `POST /reset`.
+- Persistencia de sesiones en SQLite (tabla `sesiones`): el historial de
+  conversaciones sobrevive reinicios del proceso.
+- Script de prueba local del canal (`npm run simulate`) que simula un
+  mensaje de WhatsApp entrante al webhook.
+- Tests de persistencia y del servidor HTTP (supertest).
+- CI con tests y build.
+
 Pendiente para producción real:
-- **Canal**: hoy es CLI. El siguiente paso natural es conectar esto a
-  WhatsApp (vía API de WhatsApp Business o un proveedor como Twilio) o a un
-  widget de chat web. El teléfono del paciente vendría automáticamente del
-  canal, en vez de pedirlo por texto.
-- **Persistencia de sesiones**: el `Map` de sesiones vive en el proceso; si el
-  server se reinicia se pierde. Al conectar un canal, persistir por
-  teléfono/sesión (una tabla o Redis).
+- **Canal WhatsApp real**: conectar el webhook a WhatsApp vía API de WhatsApp
+  Business (Meta) o un proveedor como Twilio, para que los mensajes lleguen
+  desde un número de WhatsApp verificado y las respuestas se entreguen por
+  ese canal. El teléfono del paciente ya llegaría automáticamente del canal.
 - **Base de datos real**: SQLite está perfecto para el piloto. Para producción
   con un consultorio real, migrar a Postgres si van a correr esto en un
   servidor (no en tu máquina local).
-- **Webhook/servidor + hosting**: levantar un endpoint (Express) y desplegar
-  en un VPS o PaaS con HTTPS y `pm2`/`systemd`.
+- **Hosting con HTTPS**: desplegar el webhook en un VPS o PaaS con HTTPS y
+  `pm2`/`systemd`. Actualmente solo funciona en localhost.
 - **Logging/monitoreo**: los logs ya van a archivo; sumar rotación, y de ser
   necesario un servicio de auditoría y alertas.
 - **Legal (salud)**: consentimiento y política de privacidad (Ley 25.326),

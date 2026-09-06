@@ -1,5 +1,6 @@
 import Database from "better-sqlite3";
 import path from "path";
+import { ChatMessage } from "./types";
 
 // Ruta configurable por env (util para tests y para server en el futuro).
 // Ej: MEDAGENT_DB_PATH=:memory: o MEDAGENT_DB_PATH=/data/medagent.db
@@ -40,4 +41,41 @@ CREATE TABLE IF NOT EXISTS historial (
   notas TEXT,
   FOREIGN KEY (paciente_id) REFERENCES pacientes(id)
 );
+
+CREATE TABLE IF NOT EXISTS sesiones (
+  id TEXT PRIMARY KEY,
+  mensajes TEXT NOT NULL,
+  actualizada_en TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `);
+
+// --- Sesiones persistentes ---
+// El historial de cada conversación vive en la tabla `sesiones`, así el
+// agente sobrevive a reinicios del proceso (a diferencia del Map en memoria).
+
+const stmtGetSesion = db.prepare(
+  "SELECT mensajes FROM sesiones WHERE id = ?"
+);
+const stmtUpsertSesion = db.prepare(
+  `INSERT INTO sesiones (id, mensajes, actualizada_en)
+   VALUES (?, ?, datetime('now'))
+   ON CONFLICT(id) DO UPDATE SET mensajes = excluded.mensajes, actualizada_en = datetime('now')`
+);
+
+export function cargarSesion(sessionId: string): ChatMessage[] | null {
+  const fila = stmtGetSesion.get(sessionId) as { mensajes: string } | undefined;
+  if (!fila) return null;
+  try {
+    return JSON.parse(fila.mensajes) as ChatMessage[];
+  } catch {
+    return null;
+  }
+}
+
+export function guardarSesion(sessionId: string, mensajes: ChatMessage[]) {
+  stmtUpsertSesion.run(sessionId, JSON.stringify(mensajes));
+}
+
+export function borrarSesion(sessionId: string) {
+  db.prepare("DELETE FROM sesiones WHERE id = ?").run(sessionId);
+}
