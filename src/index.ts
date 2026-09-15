@@ -1,5 +1,5 @@
 import * as readline from "readline";
-import "./db"; // asegura que las tablas existan al arrancar
+import { initDb } from "./db"; // asegura que las tablas existan al arrancar
 import { responderMensaje } from "./agent";
 
 console.log("🏥 MedAgent — agente de atención al consultorio (Ctrl+C para salir)");
@@ -25,4 +25,9 @@ function preguntar() {
   });
 }
 
-preguntar();
+initDb()
+  .then(() => preguntar())
+  .catch((err) => {
+    console.error("No pude conectarme a Postgres. ¿Está corriendo? (npm run db:create)", err);
+    process.exit(1);
+  });

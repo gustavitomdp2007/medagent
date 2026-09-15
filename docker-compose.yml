@@ -1,0 +1,19 @@
+# Postgres local para el piloto de MedAgent.
+# Levantalo con: docker compose up -d
+# Y creá la base con: npm run db:create
+# (opcional, para tests: docker compose up -d && npm run db:create -- medagent_test)
+services:
+  db:
+    image: postgres:16
+    container_name: medagent-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: medagent
+    ports:
+      - "5432:5432"
+    volumes:
+      - medagent-data:/var/lib/postgresql/data
+
+volumes:
+  medagent-data:

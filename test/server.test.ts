@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { db } from "../src/db";
+import { query } from "../src/db";
 
 // Fake del agente: no queremos llamar al modelo real en los tests. Solo
 // verificamos el contrato HTTP del webhook.
@@ -14,8 +14,8 @@ vi.mock("../src/agent", () => ({
 import { crearApp } from "../src/server";
 import request from "supertest";
 
-beforeEach(() => {
-  db.exec("DELETE FROM sesiones; DELETE FROM historial; DELETE FROM turnos; DELETE FROM pacientes;");
+beforeEach(async () => {
+  await query("DELETE FROM sesiones; DELETE FROM historial; DELETE FROM turnos; DELETE FROM pacientes;");
   vi.clearAllMocks();
 });
 

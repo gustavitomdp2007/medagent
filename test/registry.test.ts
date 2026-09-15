@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { db } from "../src/db";
+import { query } from "../src/db";
 import { tools, getToolByName } from "../src/registry";
 
 const ejecutar = (nombre: string, args: Record<string, any>) => {
@@ -8,8 +8,8 @@ const ejecutar = (nombre: string, args: Record<string, any>) => {
   return Promise.resolve(tool!.execute(args)).then((r) => JSON.parse(String(r)));
 };
 
-beforeEach(() => {
-  db.exec("DELETE FROM historial; DELETE FROM turnos; DELETE FROM pacientes;");
+beforeEach(async () => {
+  await query("DELETE FROM historial; DELETE FROM turnos; DELETE FROM pacientes;");
 });
 
 describe("registro de tools", () => {
@@ -53,6 +53,13 @@ describe("consultar_disponibilidad", () => {
 describe("crear_turno (confirmación en 2 pasos)", () => {
   const FECHA = "2026-09-20";
 
+  async function contarTurnos(): Promise<number> {
+    const filas = await query<{ c: number }>(
+      "SELECT COUNT(*)::int AS c FROM turnos"
+    );
+    return filas[0].c;
+  }
+
   it("rechaza agendar sin confirmado=true", async () => {
     const res = await ejecutar("crear_turno", {
       nombre_paciente: "Ana Ruiz",
@@ -62,7 +69,7 @@ describe("crear_turno (confirmación en 2 pasos)", () => {
       motivo: "Consulta",
     });
     expect(res.ok).toBe(false);
-    expect(db.prepare("SELECT COUNT(*) AS c FROM turnos").get().c).toBe(0);
+    expect(await contarTurnos()).toBe(0);
   });
 
   it("rechaza hora fuera de los bloques válidos", async () => {
@@ -157,10 +164,11 @@ describe("cancelar_turno (confirmación en 2 pasos)", () => {
     });
     const sinConfirmar = await ejecutar("cancelar_turno", { turno_id: creado.turno_id });
     expect(sinConfirmar.ok).toBe(false);
-    const estado = db
-      .prepare("SELECT estado FROM turnos WHERE id = ?")
-      .get(creado.turno_id).estado;
-    expect(estado).toBe("confirmado");
+    const filas = await query<{ estado: string }>(
+      "SELECT estado FROM turnos WHERE id = $1",
+      [creado.turno_id]
+    );
+    expect(filas[0].estado).toBe("confirmado");
   });
 
   it("cancela con confirmado=true", async () => {
@@ -174,10 +182,11 @@ describe("cancelar_turno (confirmación en 2 pasos)", () => {
     });
     const res = await ejecutar("cancelar_turno", { turno_id: creado.turno_id, confirmado: true });
     expect(res.ok).toBe(true);
-    const estado = db
-      .prepare("SELECT estado FROM turnos WHERE id = ?")
-      .get(creado.turno_id).estado;
-    expect(estado).toBe("cancelado");
+    const filas = await query<{ estado: string }>(
+      "SELECT estado FROM turnos WHERE id = $1",
+      [creado.turno_id]
+    );
+    expect(filas[0].estado).toBe("cancelado");
   });
 
   it("error si el turno no existe", async () => {

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import express from "express";
-import "./db"; // asegura que las tablas existan al arrancar
+import { initDb } from "./db"; // asegura que las tablas existan al arrancar
 import { responderMensaje, reiniciarConversacion } from "./agent";
 import { log } from "./logger";
 
@@ -52,13 +52,13 @@ export function crearApp() {
 
   // Reinicia la conversación de una sesión (útil para testing o si el paciente
   // pide "empezar de cero" y querés forzar un borrado externo).
-  app.post("/reset", (req, res) => {
+  app.post("/reset", async (req, res) => {
     const { from } = req.body || {};
     if (typeof from !== "string" || !from.trim()) {
       res.status(400).json({ ok: false, error: "Falta el campo 'from'." });
       return;
     }
-    reiniciarConversacion(from.trim());
+    await reiniciarConversacion(from.trim());
     res.json({ ok: true, mensaje: `Conversación de ${from} reiniciada.` });
   });
 
@@ -68,11 +68,18 @@ export function crearApp() {
 // Solo escucha cuando se ejecuta directamente (`npm run serve`), no cuando lo
 // importamos en los tests.
 if (require.main === module) {
-  const app = crearApp();
-  app.listen(PORT, () => {
-    console.log(`🏥 MedAgent webhook escuchando en http://localhost:${PORT}`);
-    console.log(`   POST /webhook  -> { "from": "<telefono>", "message": "..." }`);
-    console.log(`   GET  /health   -> estado del servicio`);
-    console.log(`   POST /reset    -> { "from": "<telefono>" } (reinicia la sesión)`);
-  });
+  initDb()
+    .then(() => {
+      const app = crearApp();
+      app.listen(PORT, () => {
+        console.log(`🏥 MedAgent webhook escuchando en http://localhost:${PORT}`);
+        console.log(`   POST /webhook  -> { "from": "<telefono>", "message": "..." }`);
+        console.log(`   GET  /health   -> estado del servicio`);
+        console.log(`   POST /reset    -> { "from": "<telefono>" } (reinicia la sesión)`);
+      });
+    })
+    .catch((err) => {
+      console.error("No pude conectarme a Postgres. ¿Está corriendo? (npm run db:create)", err);
+      process.exit(1);
+    });
 }

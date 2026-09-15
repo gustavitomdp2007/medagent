@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { query } from "./db";
 import { ToolHandler, Paciente, Turno } from "./types";
 
 // --- Validación de inputs (edge-to-edge: ni el model ni el paciente
@@ -35,10 +35,10 @@ function telefonoValido(t: string): boolean {
 
 // Helper: busca paciente por teléfono (en un caso real, el teléfono viene
 // del canal de WhatsApp/chat automáticamente, no lo escribe el usuario)
-function buscarPacientePorTelefono(telefono: string): Paciente | undefined {
+async function buscarPacientePorTelefono(telefono: string): Promise<Paciente | undefined> {
   const digitos = soloDigitos(telefono);
   if (!digitos) return undefined;
-  const todos = db.prepare("SELECT * FROM pacientes").all() as Paciente[];
+  const todos = await query<Paciente>("SELECT * FROM pacientes");
   return todos.find((p) => soloDigitos(p.telefono) === digitos);
 }
 
@@ -82,18 +82,17 @@ const consultarDisponibilidad: ToolHandler = {
       },
     },
   },
-  execute: (args) => {
+  execute: async (args) => {
     if (!fechaValida(args.fecha)) {
       return JSON.stringify({
         ok: false,
         error: "Fecha inválida. Indicá una fecha válida en formato YYYY-MM-DD.",
       });
     }
-    const ocupados = db
-      .prepare(
-        "SELECT hora FROM turnos WHERE fecha = ? AND estado = 'confirmado' ORDER BY hora"
-      )
-      .all(args.fecha) as { hora: string }[];
+    const ocupados = await query<{ hora: string }>(
+      "SELECT hora FROM turnos WHERE fecha = $1 AND estado = 'confirmado' ORDER BY hora",
+      [args.fecha]
+    );
 
     // Horario de atención simplificado: cada 30 min de 9 a 18
     const todos: string[] = [];
@@ -133,7 +132,7 @@ const crearTurno: ToolHandler = {
       },
     },
   },
-  execute: (args) => {
+  execute: async (args) => {
     // Confirmación en 2 pasos: nunca agendar sin el "sí" explícito del paciente.
     if (args.confirmado !== true) {
       return JSON.stringify({
@@ -166,12 +165,11 @@ const crearTurno: ToolHandler = {
     }
 
     // Evitar doble reserva del mismo horario
-    const choque = db
-      .prepare(
-        "SELECT id FROM turnos WHERE fecha = ? AND hora = ? AND estado = 'confirmado'"
-      )
-      .get(args.fecha, args.hora);
-    if (choque) {
+    const choque = await query<{ id: number }>(
+      "SELECT id FROM turnos WHERE fecha = $1 AND hora = $2 AND estado = 'confirmado'",
+      [args.fecha, args.hora]
+    );
+    if (choque[0]) {
       return JSON.stringify({
         ok: false,
         error: "Ese horario ya está ocupado. Ofrecé otro horario disponible.",
@@ -179,27 +177,28 @@ const crearTurno: ToolHandler = {
     }
 
     const telefono = normalizarTelefono(args.telefono);
-    let paciente = buscarPacientePorTelefono(telefono);
+    let paciente = await buscarPacientePorTelefono(telefono);
     if (!paciente) {
-      const result = db
-        .prepare("INSERT INTO pacientes (nombre, telefono) VALUES (?, ?)")
-        .run(args.nombre_paciente, telefono);
+      const creado = await query<{ id: number }>(
+        "INSERT INTO pacientes (nombre, telefono) VALUES ($1, $2) RETURNING id",
+        [args.nombre_paciente, telefono]
+      );
       paciente = {
-        id: Number(result.lastInsertRowid),
+        id: creado[0].id,
         nombre: args.nombre_paciente,
         telefono,
       };
     }
 
-    const result = db
-      .prepare(
-        "INSERT INTO turnos (paciente_id, fecha, hora, motivo, estado) VALUES (?, ?, ?, ?, 'confirmado')"
-      )
-      .run(paciente.id, args.fecha, args.hora, args.motivo);
+    const turno = await query<{ id: number }>(
+      `INSERT INTO turnos (paciente_id, fecha, hora, motivo, estado)
+       VALUES ($1, $2, $3, $4, 'confirmado') RETURNING id`,
+      [paciente.id, args.fecha, args.hora, args.motivo]
+    );
 
     return JSON.stringify({
       ok: true,
-      turno_id: result.lastInsertRowid,
+      turno_id: turno[0].id,
       mensaje: `Turno confirmado para ${args.nombre_paciente} el ${args.fecha} a las ${args.hora}.`,
     });
   },
@@ -222,22 +221,21 @@ const consultarTurnosPaciente: ToolHandler = {
       },
     },
   },
-  execute: (args) => {
+  execute: async (args) => {
     if (!args.telefono || !telefonoValido(args.telefono)) {
       return JSON.stringify({
         ok: false,
         error: "Teléfono inválido. Pedí el número de teléfono del paciente.",
       });
     }
-    const paciente = buscarPacientePorTelefono(args.telefono);
+    const paciente = await buscarPacientePorTelefono(args.telefono);
     if (!paciente) {
       return JSON.stringify({ ok: false, error: "No se encontró un paciente con ese teléfono." });
     }
-    const turnos = db
-      .prepare(
-        "SELECT id, fecha, hora, motivo, estado FROM turnos WHERE paciente_id = ? ORDER BY fecha, hora"
-      )
-      .all(paciente.id) as Turno[];
+    const turnos = await query<Turno>(
+      "SELECT id, fecha, hora, motivo, estado FROM turnos WHERE paciente_id = $1 ORDER BY fecha, hora",
+      [paciente.id]
+    );
     return JSON.stringify({ ok: true, paciente: paciente.nombre, turnos });
   },
 };
@@ -263,7 +261,7 @@ const cancelarTurno: ToolHandler = {
       },
     },
   },
-  execute: (args) => {
+  execute: async (args) => {
     if (args.confirmado !== true) {
       return JSON.stringify({
         ok: false,
@@ -274,13 +272,11 @@ const cancelarTurno: ToolHandler = {
     if (typeof args.turno_id !== "number") {
       return JSON.stringify({ ok: false, error: "Falta el ID del turno a cancelar." });
     }
-    const turno = db.prepare("SELECT * FROM turnos WHERE id = ?").get(args.turno_id) as
-      | Turno
-      | undefined;
-    if (!turno) {
+    const turnos = await query<Turno>("SELECT * FROM turnos WHERE id = $1", [args.turno_id]);
+    if (!turnos[0]) {
       return JSON.stringify({ ok: false, error: "No existe un turno con ese ID." });
     }
-    db.prepare("UPDATE turnos SET estado = 'cancelado' WHERE id = ?").run(args.turno_id);
+    await query("UPDATE turnos SET estado = 'cancelado' WHERE id = $1", [args.turno_id]);
     return JSON.stringify({ ok: true, mensaje: `Turno #${args.turno_id} cancelado.` });
   },
 };
@@ -302,22 +298,21 @@ const consultarHistorial: ToolHandler = {
       },
     },
   },
-  execute: (args) => {
+  execute: async (args) => {
     if (!args.telefono || !telefonoValido(args.telefono)) {
       return JSON.stringify({
         ok: false,
         error: "Teléfono inválido. Pedí el número de teléfono del paciente.",
       });
     }
-    const paciente = buscarPacientePorTelefono(args.telefono);
+    const paciente = await buscarPacientePorTelefono(args.telefono);
     if (!paciente) {
       return JSON.stringify({ ok: false, error: "No se encontró un paciente con ese teléfono." });
     }
-    const historial = db
-      .prepare(
-        "SELECT fecha, diagnostico, notas FROM historial WHERE paciente_id = ? ORDER BY fecha DESC"
-      )
-      .all(paciente.id);
+    const historial = await query(
+      "SELECT fecha, diagnostico, notas FROM historial WHERE paciente_id = $1 ORDER BY fecha DESC",
+      [paciente.id]
+    );
     return JSON.stringify({ ok: true, paciente: paciente.nombre, historial });
   },
 };
